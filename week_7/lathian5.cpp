@@ -2,200 +2,204 @@
 using namespace std;
 
 // ============================================================================
-// STRUKTUR DATA
+// 1. STRUKTUR DATA (STRUCT)
 // ============================================================================
 struct Alat {
     string id;
     int stok;
-    vector<string> antrean; // Menyimpan daftar NIM pengantre secara FIFO (depan ke belakang)
+    queue<string> daftarAntre; // Struktur data FIFO (First-In, First-Out) untuk antrean NIM
 };
 
 struct Praktikan {
     string nim;
     string nama;
-    vector<string> pinjaman; // Menyimpan daftar ID alat yang sedang dipinjam (maksimal 2 item)
+    vector<string> alatDipinjam; // Menyimpan daftar ID alat yang sedang dipinjam (maksimal 2)
 };
 
 // ============================================================================
-// FUNGSI PENCARIAN (HELPER FUNCTIONS)
+// 2. FUNGSI PENCARI POSISI (INDEX)
 // ============================================================================
-// Mencari posisi indeks alat di dalam vector daftarAlat berdasarkan idAlat.
-// Menggunakan 'const &' agar hemat memori dan tidak mengubah data asli.
-// Return: indeks (0 .. size-1) jika ditemukan, atau -1 jika tidak ditemukan.
-int cariAlat(const vector<Alat>& daftarAlat, const string& idAlat) {
-    for (int i = 0; i < (int)daftarAlat.size(); i++) {
-        if (daftarAlat[i].id == idAlat) return i;
+int cariPosisiAlat(const vector<Alat>& semuaAlat, const string& idDicari) {
+    for (int i = 0; i < (int)semuaAlat.size(); i++) {
+        if (semuaAlat[i].id == idDicari) {
+            return i;
+        }
     }
     return -1;
 }
 
-// Mencari posisi indeks praktikan di dalam vector daftarMhs berdasarkan NIM.
-// Return: indeks (0 .. size-1) jika ditemukan, atau -1 jika tidak ditemukan.
-int cariPraktikan(const vector<Praktikan>& daftarMhs, const string& nim) {
-    for (int i = 0; i < (int)daftarMhs.size(); i++) {
-        if (daftarMhs[i].nim == nim) return i;
+int cariPosisiMhs(const vector<Praktikan>& semuaMhs, const string& nimDicari) {
+    for (int i = 0; i < (int)semuaMhs.size(); i++) {
+        if (semuaMhs[i].nim == nimDicari) {
+            return i;
+        }
     }
     return -1;
 }
 
 // ============================================================================
-// FUNGSI TRANSAKSI 1: PEMINJAMAN ALAT (PINJAM)
+// 3. FUNGSI BANTUAN KHUSUS QUEUE
 // ============================================================================
-// Menggunakan referensi '&' pada daftarAlat dan daftarMhs agar perubahan stok,
-// antrean, dan daftar pinjaman tersimpan permanen ke variabel milik main().
-void prosesPinjam(vector<Alat>& daftarAlat, vector<Praktikan>& daftarMhs) {
+// Mengecek apakah nimDicari sudah berada di dalam antrean.
+// Parameter 'queue<string> q' dikirim tanpa tanda '&' (pass-by-value),
+// sehingga C++ membuat salinan sementara dan antrean asli tetap aman tidak terhapus.
+bool sudahAdaDiAntrean(queue<string> q, const string& nimDicari) {
+    while (!q.empty()) {
+        if (q.front() == nimDicari) {
+            return true;
+        }
+        q.pop(); // Keluarkan elemen paling depan dari salinan sementara
+    }
+    return false;
+}
+
+// Mengambil 1 pengantre terdepan yang kuota pinjamannya masih < 2 saat alat dikembalikan.
+// Mengembalikan NIM penerima jika ada yang valid, atau "" jika antrean kosong/tidak memenuhi syarat.
+string cariPenerimaDariAntrean(Alat& alat, vector<Praktikan>& semuaMhs) {
+    while (!alat.daftarAntre.empty()) {
+        // Ambil NIM orang paling depan di antrean
+        string nimTerdepan = alat.daftarAntre.front();
+        // Keluarkan dia dari antrean asli
+        alat.daftarAntre.pop();
+
+        // Cek apakah kuota pinjaman dia masih tersedia (< 2 alat)
+        int posMhs = cariPosisiMhs(semuaMhs, nimTerdepan);
+        if (posMhs != -1 && semuaMhs[posMhs].alatDipinjam.size() < 2) {
+            semuaMhs[posMhs].alatDipinjam.push_back(alat.id);
+            return nimTerdepan;
+        }
+        // Jika kuotanya sudah penuh (== 2), loop otomatis lanjut ke pengantre berikutnya
+    }
+    return "";
+}
+
+// ============================================================================
+// 4. FITUR UTAMA 1: PINJAM ALAT
+// ============================================================================
+void menuPinjam(vector<Alat>& semuaAlat, vector<Praktikan>& semuaMhs) {
     string nim, idAlat;
     cin >> nim >> idAlat;
 
-    // Langkah 1: Cari lokasi indeks praktikan dan alat
-    int idxMhs = cariPraktikan(daftarMhs, nim);
-    int idxAlat = cariAlat(daftarAlat, idAlat);
+    int posMhs = cariPosisiMhs(semuaMhs, nim);
+    int posAlat = cariPosisiAlat(semuaAlat, idAlat);
 
-    // Langkah 2: Validasi keberadaan data
-    if (idxMhs == -1 || idxAlat == -1) {
+    // Validasi 1: NIM dan ID Alat harus terdaftar
+    if (posMhs == -1 || posAlat == -1) {
         cout << "NOT_FOUND\n";
-        return; // Hentikan fungsi lebih awal (Early Return)
+        return;
     }
 
-    // Langkah 3: Validasi kuota maksimal peminjaman (maksimal 2 alat per orang)
-    if (daftarMhs[idxMhs].pinjaman.size() >= 2) {
+    // Validasi 2: Kuota maksimal 2 alat per praktikan
+    if (semuaMhs[posMhs].alatDipinjam.size() >= 2) {
         cout << "FULL_QUOTA\n";
         return;
     }
 
-    // Langkah 4: Validasi anti-duplikat (tidak boleh pinjam 2 unit alat yang sama)
-    for (const string& item : daftarMhs[idxMhs].pinjaman) {
-        if (item == idAlat) {
+    // Validasi 3: Tidak boleh meminjam alat yang sama dua kali
+    for (int i = 0; i < (int)semuaMhs[posMhs].alatDipinjam.size(); i++) {
+        if (semuaMhs[posMhs].alatDipinjam[i] == idAlat) {
             cout << "DUPLICATE\n";
             return;
         }
     }
 
-    // Langkah 5: Eksekusi peminjaman atau masuk daftar tunggu (antrean)
-    if (daftarAlat[idxAlat].stok > 0) {
-        // Jika stok tersedia: kurangi stok dan catat ID alat ke profil praktikan
-        daftarAlat[idxAlat].stok--;
-        daftarMhs[idxMhs].pinjaman.push_back(idAlat);
+    // Eksekusi: Jika stok tersedia -> pinjam; jika habis -> masuk queue
+    if (semuaAlat[posAlat].stok > 0) {
+        semuaAlat[posAlat].stok--;
+        semuaMhs[posMhs].alatDipinjam.push_back(idAlat);
         cout << "BORROWED\n";
     } else {
-        // Jika stok habis (0): cek apakah NIM sudah terdaftar di antrean alat ini
-        for (const string& nimAntre : daftarAlat[idxAlat].antrean) {
-            if (nimAntre == nim) {
-                cout << "ALREADY_QUEUED\n";
-                return;
-            }
+        if (sudahAdaDiAntrean(semuaAlat[posAlat].daftarAntre, nim)) {
+            cout << "ALREADY_QUEUED\n";
+            return;
         }
-        // Tambahkan NIM ke urutan paling belakang antrean
-        daftarAlat[idxAlat].antrean.push_back(nim);
-        cout << "QUEUED " << daftarAlat[idxAlat].antrean.size() << "\n";
+        semuaAlat[posAlat].daftarAntre.push(nim); // Masukkan NIM ke belakang antrean
+        cout << "QUEUED " << semuaAlat[posAlat].daftarAntre.size() << "\n";
     }
 }
 
 // ============================================================================
-// FUNGSI TRANSAKSI 2: PENGEMBALIAN & AUTO-ASSIGN ANTREAN (KEMBALI)
+// 5. FITUR UTAMA 2: KEMBALIKAN ALAT
 // ============================================================================
-void prosesKembali(vector<Alat>& daftarAlat, vector<Praktikan>& daftarMhs) {
+void menuKembali(vector<Alat>& semuaAlat, vector<Praktikan>& semuaMhs) {
     string nim, idAlat;
     cin >> nim >> idAlat;
 
-    // Langkah 1: Validasi keberadaan NIM dan ID Alat
-    int idxMhs = cariPraktikan(daftarMhs, nim);
-    int idxAlat = cariAlat(daftarAlat, idAlat);
+    int posMhs = cariPosisiMhs(semuaMhs, nim);
+    int posAlat = cariPosisiAlat(semuaAlat, idAlat);
 
-    if (idxMhs == -1 || idxAlat == -1) {
+    // Validasi 1: NIM dan ID Alat harus terdaftar
+    if (posMhs == -1 || posAlat == -1) {
         cout << "INVALID_RETURN\n";
         return;
     }
 
-    // Langkah 2: Pastikan praktikan tersebut memang sedang meminjam idAlat ini
-    int idxPinjam = -1;
-    for (int i = 0; i < (int)daftarMhs[idxMhs].pinjaman.size(); i++) {
-        if (daftarMhs[idxMhs].pinjaman[i] == idAlat) {
-            idxPinjam = i; // Simpan posisi indeks alat di dalam vector pinjaman user
+    // Validasi 2: Pastikan praktikan sedang meminjam alat tersebut
+    int posisiDiPinjaman = -1;
+    for (int i = 0; i < (int)semuaMhs[posMhs].alatDipinjam.size(); i++) {
+        if (semuaMhs[posMhs].alatDipinjam[i] == idAlat) {
+            posisiDiPinjaman = i;
             break;
         }
     }
 
-    // Jika tidak ditemukan di daftar pinjaman user, tolak pengembalian
-    if (idxPinjam == -1) {
+    if (posisiDiPinjaman == -1) {
         cout << "INVALID_RETURN\n";
         return;
     }
 
-    // Langkah 3: Hapus alat dari daftar pinjaman aktif praktikan
-    daftarMhs[idxMhs].pinjaman.erase(daftarMhs[idxMhs].pinjaman.begin() + idxPinjam);
+    // Hapus alat dari daftar pinjaman praktikan
+    semuaMhs[posMhs].alatDipinjam.erase(semuaMhs[posMhs].alatDipinjam.begin() + posisiDiPinjaman);
 
-    // Langkah 4: Distribusi otomatis ke antrean terdepan (Auto-Assign)
-    bool berhasilAssign = false;
-    while (!daftarAlat[idxAlat].antrean.empty()) {
-        // Ambil NIM di posisi paling depan (indeks 0)
-        string nimTarget = daftarAlat[idxAlat].antrean[0];
-        // Keluarkan NIM tersebut dari antrean (pengantre di belakangnya otomatis maju)
-        daftarAlat[idxAlat].antrean.erase(daftarAlat[idxAlat].antrean.begin());
+    // Cek antrean: berikan ke pengantre terdepan jika ada, atau kembalikan ke stok rak
+    string penerimaBaru = cariPenerimaDariAntrean(semuaAlat[posAlat], semuaMhs);
 
-        // Cek apakah pengantre terdepan masih memenuhi syarat (kuota pinjaman < 2)
-        int idxTarget = cariPraktikan(daftarMhs, nimTarget);
-        if (idxTarget != -1 && daftarMhs[idxTarget].pinjaman.size() < 2) {
-            // Langsung catat sebagai pinjaman baru milik nimTarget (stok tetap 0)
-            daftarMhs[idxTarget].pinjaman.push_back(idAlat);
-            cout << "RETURNED_ASSIGN " << nimTarget << "\n";
-            berhasilAssign = true;
-            break; // Keluar dari while karena alat sudah diserahkan ke 1 orang
-        }
-        // Jika kuota nimTarget sudah penuh (== 2), loop berlanjut mengecek pengantre berikutnya
-    }
-
-    // Langkah 5: Jika antrean kosong atau tidak ada pengantre yang memenuhi syarat,
-    // kembalikan stok alat ke rak (+1)
-    if (!berhasilAssign) {
-        daftarAlat[idxAlat].stok++;
+    if (penerimaBaru != "") {
+        cout << "RETURNED_ASSIGN " << penerimaBaru << "\n";
+    } else {
+        semuaAlat[posAlat].stok++;
         cout << "RETURNED_STOCK\n";
     }
 }
 
 // ============================================================================
-// FUNGSI TRANSAKSI 3: CEK STATUS ALAT (STATUS)
+// 6. FITUR UTAMA 3: CEK STATUS ALAT
 // ============================================================================
-void prosesStatus(const vector<Alat>& daftarAlat) {
+void menuStatus(const vector<Alat>& semuaAlat) {
     string idAlat;
     cin >> idAlat;
 
-    int idxAlat = cariAlat(daftarAlat, idAlat);
-    if (idxAlat == -1) {
+    int posAlat = cariPosisiAlat(semuaAlat, idAlat);
+    if (posAlat == -1) {
         cout << "NOT_FOUND\n";
         return;
     }
 
-    // Cetak sisa stok dan jumlah pengantre saat ini
-    cout << daftarAlat[idxAlat].id 
-         << " STOK:" << daftarAlat[idxAlat].stok 
-         << " ANTRE:" << daftarAlat[idxAlat].antrean.size() << "\n";
+    cout << semuaAlat[posAlat].id 
+         << " STOK:" << semuaAlat[posAlat].stok 
+         << " ANTRE:" << semuaAlat[posAlat].daftarAntre.size() << "\n";
 }
 
 // ============================================================================
-// ALUR KERJA UTAMA (MAIN)
+// 7. PROGRAM UTAMA (MAIN)
 // ============================================================================
 int main() {
     ios::sync_with_stdio(false);
     cin.tie(nullptr);
 
-    // Tahap 1: Baca jumlah jenis alat (N) dan jumlah praktikan (M)
     int n, m;
     if (!(cin >> n >> m)) return 0;
 
-    // Tahap 2: Inisialisasi data awal alat ke dalam vector
-    vector<Alat> daftarAlat(n);
+    vector<Alat> semuaAlat(n);
     for (int i = 0; i < n; i++) {
-        cin >> daftarAlat[i].id >> daftarAlat[i].stok;
+        cin >> semuaAlat[i].id >> semuaAlat[i].stok;
     }
 
-    // Tahap 3: Inisialisasi data awal praktikan ke dalam vector
-    vector<Praktikan> daftarMhs(m);
+    vector<Praktikan> semuaMhs(m);
     for (int i = 0; i < m; i++) {
-        cin >> daftarMhs[i].nim >> daftarMhs[i].nama;
+        cin >> semuaMhs[i].nim >> semuaMhs[i].nama;
     }
 
-    // Tahap 4: Baca jumlah transaksi (Q) dan jalankan setiap perintah sesuai kata kuncinya
     int q;
     cin >> q;
     while (q--) {
@@ -203,11 +207,11 @@ int main() {
         cin >> perintah;
 
         if (perintah == "PINJAM") {
-            prosesPinjam(daftarAlat, daftarMhs);
+            menuPinjam(semuaAlat, semuaMhs);
         } else if (perintah == "KEMBALI") {
-            prosesKembali(daftarAlat, daftarMhs);
+            menuKembali(semuaAlat, semuaMhs);
         } else if (perintah == "STATUS") {
-            prosesStatus(daftarAlat);
+            menuStatus(semuaAlat);
         }
     }
 
